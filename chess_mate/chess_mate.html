@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mate in Two Puzzle Solver</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        .chess-board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            width: 100%;
+            max-width: min(90vw, 80vh, 500px);
+            aspect-ratio: 1 / 1;
+            border: 4px solid #2d3748;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.3);
+            margin: 0 auto;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .square {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            user-select: none;
+            transition: all 0.2s;
+            position: relative;
+        }
+        .light {
+            background-color: #f0d9b5;
+        }
+        .dark {
+            background-color: #b58863;
+        }
+        .selected {
+            background-color: #86c5da !important;
+            box-shadow: inset 0 0 0 3px #4299e1;
+        }
+        .move-target {
+            position: relative;
+        }
+        .move-target::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 30%;
+            height: 30%;
+            border-radius: 50%;
+            background-color: rgba(66, 153, 225, 0.6);
+            z-index: 5;
+        }
+        .move-target.has-piece::after {
+            width: 85%;
+            height: 85%;
+            border: 4px solid rgba(66, 153, 225, 0.7);
+            background-color: transparent;
+            border-radius: 50%;
+        }
+        .piece {
+            z-index: 20;
+            font-size: min(7.5vw, 7.5vh, 50px);
+            line-height: 1;
+        }
+        .white-piece { 
+            color: #ffffff; 
+            text-shadow: -1.5px -1.5px 0 #333, 1.5px -1.5px 0 #333, -1.5px 1.5px 0 #333, 1.5px 1.5px 0 #333; 
+            filter: drop-shadow(2px 2px 2px rgba(0,0,0,0.3));
+        }
+        .black-piece { 
+            color: #1a202c;
+            filter: drop-shadow(1px 1px 1px rgba(0,0,0,0.2));
+        }
+        .btn-action {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            padding: 0.75rem 1rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            transition: all 0.2s;
+        }
+        .btn-action:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(0, 0, 0, 0.15);
+        }
+        .btn-action:active {
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8 flex flex-col items-center min-h-screen">
+
+    <div class="max-w-xl w-full">
+        <h1 class="text-3xl sm:text-4xl font-bold text-white mb-6 text-center drop-shadow-lg">🏆 Giải Bài Toán Chiếu Hết trong 2 Nước</h1>
+
+        <div id="message-box" class="bg-white border-l-4 border-blue-500 text-gray-800 p-4 mb-4 rounded-lg shadow-lg" role="alert">
+            <p id="message-text" class="font-semibold">Sẵn sàng! Hãy chọn một bài toán từ danh sách.</p>
+            <p id="turn-indicator" class="text-sm mt-1">Lượt đi: <span class="font-bold text-indigo-600">Trắng</span></p>
+        </div>
+
+        <div id="chessboard" class="chess-board"></div>
+        
+        <div class="mt-4 w-full flex justify-center">
+            <span id="fen-display" class="text-xs sm:text-sm px-3 py-2 bg-white bg-opacity-90 rounded-lg text-gray-700 font-mono shadow">FEN: ...</span>
+        </div>
+
+        <div class="mt-6 p-5 bg-white rounded-xl shadow-xl border-2 border-gray-100 w-full">
+            <h2 class="text-xl font-bold mb-4 text-gray-800">⚙️ Điều khiển</h2>
+            
+            <label for="puzzle-select" class="block text-sm font-semibold text-gray-700 mb-2">Chọn Bài Toán:</label>
+            <select id="puzzle-select" class="w-full p-3 mb-4 border-2 border-gray-300 bg-white rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+                <option value="">-- Chọn bài toán --</option>
+            </select>
+            
+            <label for="fen-input" class="block text-sm font-semibold text-gray-700 mb-2">Hoặc Nhập FEN Tùy Chỉnh:</label>
+            <input type="text" id="fen-input" placeholder="Nhập FEN ở đây" class="w-full p-3 mb-4 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <button id="load-fen-btn" class="btn-action bg-indigo-600 hover:bg-indigo-700 text-white col-span-2">
+                    📥 Tải FEN
+                </button>
+                <button id="hint-btn" class="btn-action bg-green-500 hover:bg-green-600 text-white col-span-2">
+                    💡 Gợi ý
+                </button>
+                <button id="undo-move-btn" class="btn-action bg-yellow-500 hover:bg-yellow-600 text-white">
+                    ↩️ Hoàn tác
+                </button>
+                <button id="reset-board-btn" class="btn-action bg-red-500 hover:bg-red-600 text-white">
+                    🔄 Đặt lại
+                </button>
+            </div>
+
+            <p class="text-xs text-gray-500 mt-4 italic text-center">💪 Tự tìm nước đi chiếu hết! Ứng dụng chỉ kiểm tra luật cờ cơ bản.</p>
+        </div>
+    </div>
+
+    <script>
+        const PIECES_UNICODE = {
+            'p': '♟', 'n': '♞', 'b': '♝', 'r': '♜', 'q': '♛', 'k': '♚',
+            'P': '♙', 'N': '♘', 'B': '♗', 'R': '♖', 'Q': '♕', 'K': '♔'
+        };
+
+        const PUZZLE_FENS = [
+            { id: 1, fen: '8/1p6/1B1p4/7K/3P1P1k/6P1/8/8 w - - 0 1', description: 'Bài 1: Ramakrishnan M2', hint: 'Thử di chuyển Tượng!' },
+            { id: 2, fen: '8/2B5/8/8/8/6p1/5p1P/6KR w - - 0 1', description: 'Bài 2: Ramakrishnan M2', hint: 'Xe có thể quyết định!' },
+            { id: 3, fen: '8/1P6/6k1/5R2/8/5P2/6K1/8 w - - 0 1', description: 'Bài 3: Ramakrishnan M2', hint: 'Tốt cần phong cấp!' },
+            { id: 4, fen: '7r/6R1/5k2/5p2/4p3/4P3/5PK1/8 w - - 0 1', description: 'Bài 4: Ramakrishnan M2', hint: 'Xe Trắng rất mạnh!' },
+            { id: 5, fen: '5Q2/3P2pk/8/5p2/1B2r3/4K3/8/8 w - - 0 1', description: 'Bài 5: Ramakrishnan M2', hint: 'Hậu và Tượng phối hợp!' }
+        ];
+
+        let board = {};
+        let turn = 'w';
+        let selectedSquare = null;
+        let initialFen = PUZZLE_FENS[0].fen;
+        let currentHint = '';
+        let moveHistory = [];
+
+        const chessboardEl = document.getElementById('chessboard');
+        const turnIndicatorEl = document.getElementById('turn-indicator');
+        const fenDisplayEl = document.getElementById('fen-display');
+        const puzzleSelectEl = document.getElementById('puzzle-select');
+        const fenInputEl = document.getElementById('fen-input');
+
+        function parseFEN(fen) {
+            const parts = fen.split(' ');
+            const position = parts[0];
+            const newBoard = {};
+            
+            const ranks = position.split('/');
+            for (let r = 0; r < 8; r++) {
+                let file = 0;
+                for (let char of ranks[r]) {
+                    if (char >= '1' && char <= '8') {
+                        file += parseInt(char);
+                    } else {
+                        const square = String.fromCharCode(97 + file) + (8 - r);
+                        newBoard[square] = {
+                            type: char.toLowerCase(),
+                            color: char === char.toUpperCase() ? 'w' : 'b'
+                        };
+                        file++;
+                    }
+                }
+            }
+            
+            board = newBoard;
+            turn = parts[1] || 'w';
+        }
+
+        function generateFEN() {
+            let fen = '';
+            for (let r = 8; r >= 1; r--) {
+                let empty = 0;
+                for (let f = 0; f < 8; f++) {
+                    const square = String.fromCharCode(97 + f) + r;
+                    if (board[square]) {
+                        if (empty > 0) {
+                            fen += empty;
+                            empty = 0;
+                        }
+                        const piece = board[square];
+                        fen += piece.color === 'w' ? piece.type.toUpperCase() : piece.type;
+                    } else {
+                        empty++;
+                    }
+                }
+                if (empty > 0) fen += empty;
+                if (r > 1) fen += '/';
+            }
+            return fen + ' ' + turn;
+        }
+
+        function isValidMove(from, to) {
+            const piece = board[from];
+            if (!piece || piece.color !== turn) return false;
+            
+            if (board[to] && board[to].color === piece.color) return false;
+            
+            const fromFile = from.charCodeAt(0) - 97;
+            const fromRank = parseInt(from[1]);
+            const toFile = to.charCodeAt(0) - 97;
+            const toRank = parseInt(to[1]);
+            
+            const df = Math.abs(toFile - fromFile);
+            const dr = Math.abs(toRank - fromRank);
+            
+            switch(piece.type) {
+                case 'p':
+                    const dir = piece.color === 'w' ? 1 : -1;
+                    if (toFile === fromFile && toRank === fromRank + dir && !board[to]) return true;
+                    if (df === 1 && toRank === fromRank + dir && board[to]) return true;
+                    const startRank = piece.color === 'w' ? 2 : 7;
+                    if (fromRank === startRank && toFile === fromFile && toRank === fromRank + 2*dir && !board[to]) return true;
+                    return false;
+                case 'n':
+                    return (df === 2 && dr === 1) || (df === 1 && dr === 2);
+                case 'b':
+                    return df === dr && df > 0;
+                case 'r':
+                    return (df === 0 || dr === 0) && (df + dr > 0);
+                case 'q':
+                    return (df === dr || df === 0 || dr === 0) && (df + dr > 0);
+                case 'k':
+                    return df <= 1 && dr <= 1 && (df + dr > 0);
+            }
+            return false;
+        }
+
+        function makeMove(from, to) {
+            if (!isValidMove(from, to)) return false;
+            
+            moveHistory.push({
+                from: from,
+                to: to,
+                piece: {...board[from]},
+                captured: board[to] ? {...board[to]} : null
+            });
+            
+            const piece = board[from];
+            if (piece.type === 'p') {
+                const toRank = parseInt(to[1]);
+                if ((piece.color === 'w' && toRank === 8) || (piece.color === 'b' && toRank === 1)) {
+                    piece.type = 'q';
+                }
+            }
+            
+            board[to] = piece;
+            delete board[from];
+            turn = turn === 'w' ? 'b' : 'w';
+            return true;
+        }
+
+        function undoMove() {
+            if (moveHistory.length === 0) return false;
+            
+            const lastMove = moveHistory.pop();
+            board[lastMove.from] = lastMove.piece;
+            if (lastMove.captured) {
+                board[lastMove.to] = lastMove.captured;
+            } else {
+                delete board[lastMove.to];
+            }
+            turn = turn === 'w' ? 'b' : 'w';
+            return true;
+        }
+
+        function findKing(color) {
+            for (let square in board) {
+                if (board[square].type === 'k' && board[square].color === color) {
+                    return square;
+                }
+            }
+            return null;
+        }
+
+        function isCheck(color) {
+            const kingSquare = findKing(color);
+            if (!kingSquare) return false;
+            
+            const enemyColor = color === 'w' ? 'b' : 'w';
+            for (let square in board) {
+                if (board[square].color === enemyColor) {
+                    const tempTurn = turn;
+                    turn = enemyColor;
+                    const canAttack = isValidMove(square, kingSquare);
+                    turn = tempTurn;
+                    if (canAttack) return true;
+                }
+            }
+            return false;
+        }
+
+        function getAllValidMoves(color) {
+            const moves = [];
+            for (let from in board) {
+                if (board[from].color === color) {
+                    for (let r = 1; r <= 8; r++) {
+                        for (let f = 0; f < 8; f++) {
+                            const to = String.fromCharCode(97 + f) + r;
+                            if (isValidMove(from, to)) {
+                                moves.push({from, to});
+                            }
+                        }
+                    }
+                }
+            }
+            return moves;
+        }
+
+        function isCheckmate(color) {
+            if (!isCheck(color)) return false;
+            const moves = getAllValidMoves(color);
+            for (let move of moves) {
+                const backup = {...board};
+                const backupTurn = turn;
+                if (makeMove(move.from, move.to)) {
+                    const stillInCheck = isCheck(color);
+                    board = backup;
+                    turn = backupTurn;
+                    if (!stillInCheck) return false;
+                }
+                board = backup;
+                turn = backupTurn;
+            }
+            return true;
+        }
+
+        function populatePuzzles() {
+            PUZZLE_FENS.forEach(p => {
+                const option = document.createElement('option');
+                option.value = p.fen;
+                option.textContent = p.description;
+                option.dataset.hint = p.hint;
+                puzzleSelectEl.appendChild(option);
+            });
+            puzzleSelectEl.value = initialFen;
+            fenInputEl.value = initialFen;
+        }
+
+        function setupBoard(fen) {
+            clearHighlights();
+            selectedSquare = null;
+            moveHistory = [];
+            try {
+                parseFEN(fen);
+                initialFen = fen;
+                renderBoard();
+                updateStatus();
+                showMessage("✅ Đã tải vị trí thành công. Tìm nước đi chiếu hết trong 2!", 'success');
+                
+                const selectedOption = puzzleSelectEl.selectedOptions[0];
+                currentHint = selectedOption ? selectedOption.dataset.hint : '';
+            } catch (e) {
+                console.error("Lỗi khi tải FEN:", e);
+                showMessage("❌ Lỗi: FEN không hợp lệ. Vui lòng kiểm tra lại.", 'error');
+            }
+        }
+
+        function renderBoard() {
+            chessboardEl.innerHTML = '';
+            
+            for (let r = 8; r >= 1; r--) {
+                for (let f = 0; f < 8; f++) {
+                    const square = String.fromCharCode(97 + f) + r;
+                    const squareColor = (r + f) % 2 === 0 ? 'dark' : 'light';
+
+                    const squareEl = document.createElement('div');
+                    squareEl.classList.add('square', squareColor);
+                    squareEl.setAttribute('data-square', square);
+                    squareEl.addEventListener('click', () => onSquareClick(square));
+
+                    if (board[square]) {
+                        const pieceEl = document.createElement('span');
+                        pieceEl.classList.add('piece');
+                        const piece = board[square];
+                        pieceEl.textContent = PIECES_UNICODE[piece.color === 'w' ? piece.type.toUpperCase() : piece.type];
+                        pieceEl.classList.add(piece.color === 'w' ? 'white-piece' : 'black-piece');
+                        squareEl.appendChild(pieceEl);
+                    }
+
+                    chessboardEl.appendChild(squareEl);
+                }
+            }
+        }
+
+        function onSquareClick(square) {
+            if (selectedSquare === null) {
+                if (board[square] && board[square].color === turn) {
+                    selectedSquare = square;
+                    const el = document.querySelector(`[data-square="${square}"]`);
+                    if (el) el.classList.add('selected');
+                    highlightValidMoves(square);
+                }
+            } else if (selectedSquare === square) {
+                clearHighlights();
+                selectedSquare = null;
+            } else {
+                if (makeMove(selectedSquare, square)) {
+                    clearHighlights();
+                    selectedSquare = null;
+                    renderBoard();
+                    updateStatus();
+                    checkGameState();
+                } else {
+                    if (board[square] && board[square].color === turn) {
+                        clearHighlights();
+                        selectedSquare = square;
+                        const el = document.querySelector(`[data-square="${square}"]`);
+                        if (el) el.classList.add('selected');
+                        highlightValidMoves(square);
+                    } else {
+                        showMessage("❌ Nước đi không hợp lệ. Vui lòng thử lại.", 'warning');
+                    }
+                }
+            }
+        }
+
+        function highlightValidMoves(square) {
+            for (let r = 1; r <= 8; r++) {
+                for (let f = 0; f < 8; f++) {
+                    const to = String.fromCharCode(97 + f) + r;
+                    if (isValidMove(square, to)) {
+                        const targetEl = document.querySelector(`[data-square="${to}"]`);
+                        if (targetEl) {
+                            targetEl.classList.add('move-target');
+                            if (board[to]) {
+                                targetEl.classList.add('has-piece');
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        function clearHighlights() {
+            document.querySelectorAll('.selected').forEach(el => el.classList.remove('selected'));
+            document.querySelectorAll('.move-target').forEach(el => {
+                el.classList.remove('move-target', 'has-piece');
+            });
+        }
+
+        function updateStatus() {
+            const turnName = turn === 'w' ? 'Trắng' : 'Đen';
+            const colorClass = turn === 'w' ? 'text-indigo-600' : 'text-gray-800';
+            turnIndicatorEl.innerHTML = `Lượt đi: <span class="font-bold ${colorClass}">${turnName}</span>`;
+            
+            fenDisplayEl.textContent = `FEN: ${generateFEN()}`;
+        }
+
+        function checkGameState() {
+            if (isCheckmate(turn)) {
+                const winner = turn === 'w' ? 'Đen' : 'Trắng';
+                showMessage(`🎉 CHIẾU HẾT! ${winner} thắng sau ${moveHistory.length} nước! Xin chúc mừng!`, 'success');
+            } else if (isCheck(turn)) {
+                showMessage(`⚠️ Bị chiếu! ${turn === 'w' ? 'Trắng' : 'Đen'} đang bị chiếu.`, 'warning');
+            } else {
+                showMessage(`▶️ Tiếp tục chơi. Lượt của ${turn === 'w' ? 'Trắng' : 'Đen'}.`);
+            }
+        }
+
+        function showMessage(text, type = 'info') {
+            const box = document.getElementById('message-box');
+            const messageText = document.getElementById('message-text');
+            
+            box.className = 'border-l-4 p-4 mb-4 rounded-lg shadow-lg';
+
+            if (type === 'success') {
+                box.classList.add('bg-green-50', 'border-green-500', 'text-green-800');
+            } else if (type === 'error') {
+                box.classList.add('bg-red-50', 'border-red-500', 'text-red-800');
+            } else if (type === 'warning') {
+                box.classList.add('bg-yellow-50', 'border-yellow-500', 'text-yellow-800');
+            } else {
+                box.classList.add('bg-blue-50', 'border-blue-500', 'text-blue-800');
+            }
+            messageText.textContent = text;
+        }
+
+        function showHint() {
+            if (currentHint) {
+                showMessage(`💡 Gợi ý: ${currentHint}`, 'info');
+            } else {
+                showMessage('💡 Không có gợi ý cho vị trí này. Hãy thử tự suy nghĩ!', 'info');
+            }
+        }
+
+        function loadFen() {
+            const fen = fenInputEl.value.trim();
+            if (fen) {
+                setupBoard(fen);
+                puzzleSelectEl.value = '';
+                currentHint = '';
+            } else {
+                showMessage("❌ Vui lòng nhập một chuỗi FEN hợp lệ.", 'error');
+            }
+        }
+
+        function loadSelectedPuzzle() {
+            const selectedValue = puzzleSelectEl.value;
+            if (selectedValue) {
+                fenInputEl.value = selectedValue;
+                setupBoard(selectedValue);
+            }
+        }
+
+        function resetBoard() {
+            setupBoard(initialFen);
+            showMessage("🔄 Đã thiết lập lại ván cờ về vị trí ban đầu.");
+            const matchingOption = Array.from(puzzleSelectEl.options).find(opt => opt.value === initialFen);
+            if (matchingOption) {
+                puzzleSelectEl.value = initialFen;
+                currentHint = matchingOption.dataset.hint;
+            }
+            fenInputEl.value = initialFen;
+        }
+
+        function undoLastMove() {
+            if (undoMove()) {
+                renderBoard();
+                updateStatus();
+                showMessage("↩️ Đã hoàn tác nước đi cuối cùng.");
+            } else {
+                showMessage("⚠️ Không có nước đi nào để hoàn tác.", 'warning');
+            }
+        }
+
+        window.onload = function() {
+            populatePuzzles();
+            setupBoard(initialFen);
+
+            puzzleSelectEl.addEventListener('change', loadSelectedPuzzle);
+            document.getElementById('load-fen-btn').addEventListener('click', loadFen);
+            document.getElementById('hint-btn').addEventListener('click', showHint);
+            document.getElementById('undo-move-btn').addEventListener('click', undoLastMove);
+            document.getElementById('reset-board-btn').addEventListener('click', resetBoard);
+        };
+    </script>
+</body>
+</html>
